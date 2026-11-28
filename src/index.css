@@ -71,6 +71,7 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
 }
 
 /* Subtle procedural rag-paper grain overlay */
@@ -370,11 +371,16 @@ p {
 
 .home-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(circle at 12% 10%, rgba(185, 214, 218, 0.45) 0%, transparent 42%),
     radial-gradient(circle at 88% 82%, rgba(230, 213, 178, 0.6) 0%, transparent 48%),
     var(--parchment);
-  padding: 22px 24px 48px;
+  padding:
+    max(22px, calc(12px + env(safe-area-inset-top)))
+    max(20px, calc(12px + env(safe-area-inset-right)))
+    max(48px, calc(24px + env(safe-area-inset-bottom)))
+    max(20px, calc(12px + env(safe-area-inset-left)));
 }
 
 .home-container {
@@ -640,7 +646,11 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 16px;
+  padding:
+    max(10px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    10px
+    max(16px, env(safe-area-inset-left));
   background: linear-gradient(180deg, var(--parchment-bright) 0%, var(--parchment) 100%);
   border-bottom: 2px solid rgba(43, 35, 29, 0.22);
   box-shadow: 0 3px 12px rgba(43, 35, 29, 0.1);
@@ -1030,7 +1040,11 @@ p {
   max-width: 760px;
   width: 100%;
   margin: 0 auto;
-  padding: 18px 20px 32px;
+  padding:
+    18px
+    max(18px, env(safe-area-inset-right))
+    max(32px, calc(16px + env(safe-area-inset-bottom)))
+    max(18px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1042,8 +1056,9 @@ p {
    ============================================================================ */
 
 .tv-shell {
-  width: 100vw;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   position: relative;
   background: radial-gradient(ellipse at 50% 48%, var(--ocean-light) 0%, var(--ocean-mid) 65%, var(--ocean-deep) 100%);
