@@ -4,6 +4,8 @@ import {
   BookOpen,
   Clock,
   Compass,
+  Download,
+  HelpCircle,
   Play,
   Plus,
   Settings,
@@ -20,6 +22,8 @@ import { CaseNotebookModal } from './components/CaseNotebookModal';
 import { CrewModal } from './components/CrewModal';
 import { ExpeditionScreen } from './components/ExpeditionScreen';
 import { FieldGuideModal } from './components/FieldGuideModal';
+import { HowToPlayModal } from './components/HowToPlayModal';
+import { InstallAppModal } from './components/InstallAppModal';
 import { NewMissionModal } from './components/NewMissionModal';
 import { PassportView } from './components/PassportView';
 import { SettingsModal } from './components/SettingsModal';
@@ -62,12 +66,30 @@ import {
   persistState,
 } from './utils/storage';
 import {
+  ROOM_CODE_LENGTH,
   connectTabletToTv,
+  formatRoomCode,
   generateRoomCode,
   normalizeRoomCode,
   startTabletHost,
   type TabletControllerHandle,
 } from './utils/tvSync';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function detectStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const mediaStandalone =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone = Boolean(
+    (window.navigator as Navigator & { standalone?: boolean }).standalone
+  );
+  return mediaStandalone || iosStandalone;
+}
 
 function getInitialUrlParams() {
   if (typeof window === 'undefined') return { isTv: false, joinCode: '' };
@@ -93,8 +115,15 @@ export function App() {
   const [fieldGuideCompareIds, setFieldGuideCompareIds] = useState<string[]>([]);
   const [notebookOpen, setNotebookOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [installOpen, setInstallOpen] = useState(false);
   const [newMissionOpen, setNewMissionOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | 'new' | null>(null);
+
+  // PWA Installability (hidden automatically when already running standalone)
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => detectStandaloneMode());
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
 
   // Live Case Turn State
   const [turnPhase, setTurnPhase] = useState<TurnPhase>('town-hub');
@@ -118,7 +147,7 @@ export function App() {
   const [celebratingNewDiscovery, setCelebratingNewDiscovery] = useState(false);
   const [warrantFeedback, setWarrantFeedback] = useState<string | null>(null);
 
-  // Two-Way TV Pairing (Android Tablet <-> Google TV Streamer)
+  // Two-Way Big Screen Pairing (Controller Device <-> Big Screen)
   const [tvModalOpen, setTvModalOpen] = useState<boolean>(Boolean(urlInit.joinCode));
   const [tvConnecting, setTvConnecting] = useState(false);
   const [tvConnectedCode, setTvConnectedCode] = useState<string | null>(null);
@@ -130,6 +159,41 @@ export function App() {
   useEffect(() => {
     persistState(savedState);
   }, [savedState]);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setIsStandalone(true);
+      setInstallOpen(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          setDeferredInstallPrompt(null);
+          setInstallOpen(false);
+        }
+      } catch {
+        setInstallOpen(true);
+      }
+    } else {
+      setInstallOpen(true);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -229,7 +293,7 @@ export function App() {
 
   const handleConnectToTv = useCallback((code: string) => {
     const clean = normalizeRoomCode(code);
-    if (clean.length !== 4) return;
+    if (clean.length !== ROOM_CODE_LENGTH) return;
     tvHandleRef.current?.disconnect();
     setTabletHostCode(null);
     setTvConnecting(true);
@@ -1003,6 +1067,7 @@ export function App() {
           }}
           onOpenNotebook={() => setNotebookOpen(true)}
           onOpenPassport={() => setPassportOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
           onStartNewCase={() => setNewMissionOpen(true)}
           onExitHome={() => setScreen('home')}
         />
@@ -1042,11 +1107,13 @@ export function App() {
             onClose={() => setNewMissionOpen(false)}
           />
         )}
+
+        {helpOpen && <HowToPlayModal onClose={() => setHelpOpen(false)} />}
       </>
     );
   }
 
-  // HOME / FAMILY DETECTIVE ATLAS HUB
+  // HOME / DETECTIVE ATLAS HUB
   const recentDiscovered = savedState.discoveredDestIds
     .slice(-5)
     .reverse()
@@ -1071,6 +1138,24 @@ export function App() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setHelpOpen(true)}
+              title="How to Play"
+            >
+              <HelpCircle size={17} /> How to Play
+            </button>
+            {!isStandalone && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleInstallClick}
+                title="Install full-screen app on phone, tablet, or laptop"
+              >
+                <Download size={16} /> Install App
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sage btn-sm"
@@ -1102,7 +1187,7 @@ export function App() {
         <div className="home-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             {/* Crew Roster */}
-            <section className="paper-panel section-card" aria-label="Family Detective Crew">
+            <section className="paper-panel section-card" aria-label="Detective Crew">
               <div className="section-header">
                 <h2 className="section-title">
                   <Users size={22} color="var(--mariner)" /> Your Detective Crew
@@ -1264,26 +1349,27 @@ export function App() {
             </section>
           </div>
 
-          {/* RIGHT COLUMN: TV + PASSPORT */}
+          {/* RIGHT COLUMN: BIG SCREEN + PASSPORT */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <section className="tv-card" aria-label="TV and Tablet Living Room Mode">
+            <section className="tv-card" aria-label="Big Screen and Controller Pairing">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div className="stamp-label" style={{ color: '#F6DFB1' }}>LIVING ROOM MODE</div>
+                <div className="stamp-label" style={{ color: '#F6DFB1' }}>TWO-SCREEN MODE</div>
                 {tvConnectedCode ? (
                   <span className="tv-status-pill">
-                    <span className="status-dot" /> Linked • {tvConnectedCode}
+                    <span className="status-dot" /> Linked • {formatRoomCode(tvConnectedCode)}
                   </span>
                 ) : tabletHostCode ? (
                   <span className="tv-status-pill">
-                    <span className="status-dot" style={{ background: '#facc15' }} /> Hosting • {tabletHostCode}
+                    <span className="status-dot" style={{ background: '#facc15' }} /> Hosting •{' '}
+                    {formatRoomCode(tabletHostCode)}
                   </span>
                 ) : null}
               </div>
 
-              <h3>Watch on TV, Pass the Tablet!</h3>
+              <h3>Watch on a Big Screen, Pass Any Device!</h3>
               <p>
-                Link your Android tablet to your Google TV Streamer either way—enter your TV’s code
-                here, or display a Tablet Code for your TV to type in!
+                Pair any phone, tablet, or laptop with a TV or second screen in either direction—or
+                play directly in Single-Screen mode!
               </p>
 
               {tvConnectedCode ? (
@@ -1292,7 +1378,7 @@ export function App() {
                   className="btn btn-secondary btn-sm"
                   onClick={handleDisconnectTv}
                 >
-                  <Unlink size={16} /> Unlink TV ({tvConnectedCode})
+                  <Unlink size={16} /> Unlink Big Screen ({formatRoomCode(tvConnectedCode)})
                 </button>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1306,25 +1392,25 @@ export function App() {
                   >
                     <Tv size={18} />{' '}
                     {tabletHostCode
-                      ? `Tablet Code Ready (${tabletHostCode}) — Open Link`
-                      : 'Connect Tablet to a TV'}
+                      ? `Device Code Ready (${formatRoomCode(tabletHostCode)}) — Open Link`
+                      : 'Link to a Big Screen'}
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setIsTvDisplayMode(true)}
                   >
-                    Open TV Big Screen on This Device
+                    Open Big Screen Mode on This Device
                   </button>
                 </div>
               )}
             </section>
 
-            {/* Master Family Passport Preview */}
-            <section className="paper-panel section-card" aria-label="Master Family Passport">
+            {/* Master Atlas Passport Preview */}
+            <section className="paper-panel section-card" aria-label="Master Atlas Passport">
               <div className="section-header" style={{ marginBottom: 12 }}>
                 <h2 className="section-title">
-                  <Compass size={22} color="var(--ochre)" /> Family Atlas Record
+                  <Compass size={22} color="var(--ochre)" /> Atlas Passport Record
                 </h2>
                 <button
                   type="button"
@@ -1425,6 +1511,16 @@ export function App() {
           state={savedState}
           onImportState={(next) => setSavedState(next)}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {helpOpen && <HowToPlayModal onClose={() => setHelpOpen(false)} />}
+
+      {installOpen && (
+        <InstallAppModal
+          canPromptInstall={Boolean(deferredInstallPrompt)}
+          onTriggerNativeInstall={handleInstallClick}
+          onClose={() => setInstallOpen(false)}
         />
       )}
 

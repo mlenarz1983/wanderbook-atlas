@@ -24,7 +24,9 @@ import { getCityLayout } from '../data/landmarks';
 import type { LiveSessionState } from '../types/game';
 import { formatTravelClock } from '../utils/storage';
 import {
+  ROOM_CODE_LENGTH,
   connectTvToTablet,
+  formatRoomCode,
   generateRoomCode,
   normalizeRoomCode,
   startTvHost,
@@ -96,7 +98,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
   const handleJoinTabletCode = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = normalizeRoomCode(tabletCodeInput);
-    if (clean.length !== 4) return;
+    if (clean.length !== ROOM_CODE_LENGTH) return;
     tabletJoinRef.current?.destroy();
     setJoiningTablet(true);
     setJoinTabletError(null);
@@ -283,12 +285,12 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
             <span className="status-dot" style={{ background: controllerConnected ? '#22c55e' : '#eab308' }} />
             <span>
               {controllerConnected
-                ? `Tablet Linked • ${linkedCode ?? roomCode}`
-                : `Room ${roomCode}`}
+                ? `Controller Linked • ${formatRoomCode(linkedCode ?? roomCode)}`
+                : `Room ${formatRoomCode(roomCode)}`}
             </span>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
-            <ArrowLeft size={16} /> Exit TV
+            <ArrowLeft size={16} /> Exit Big Screen
           </button>
         </div>
       </div>
@@ -299,7 +301,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
           <div
             className="paper-panel"
             style={{
-              width: 'min(920px, 100%)',
+              width: 'min(940px, 100%)',
               padding: '26px 30px',
               display: 'grid',
               gridTemplateColumns: '1.15fr auto 0.95fr',
@@ -307,25 +309,25 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
               alignItems: 'center',
             }}
           >
-            {/* Option A: TV shows code -> Tablet enters it */}
+            {/* Option A: Big Screen shows code -> Controller enters it */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div
                 className="stamp-label"
                 style={{ color: 'var(--mariner)', display: 'flex', alignItems: 'center', gap: 6 }}
               >
-                <Tv size={16} /> OPTION 1 • ENTER ON TABLET
+                <Tv size={16} /> OPTION 1 • ENTER ON YOUR DEVICE
               </div>
               <h1 style={{ fontSize: '1.78rem', lineHeight: 1.12 }}>
-                Connect Your Tablet to Open the Case!
+                Pair a Phone, Tablet, or Laptop to Start!
               </h1>
               <p style={{ fontSize: '0.95rem', color: 'var(--ink-soft)', lineHeight: 1.45, fontWeight: 600 }}>
-                On your tablet, tap <strong>“Connect Tablet to a TV”</strong> and enter this code
-                (or scan the QR):
+                On your controller device, tap <strong>“Link to a Big Screen”</strong> and enter
+                this 6-character code (or scan the QR):
               </p>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div className="tv-code-digits" style={{ fontSize: '2.5rem', padding: '8px 20px 8px 26px' }}>
-                  {roomCode}
+                <div className="tv-code-digits" style={{ fontSize: '2.15rem', padding: '8px 18px 8px 22px', letterSpacing: '0.16em' }}>
+                  {formatRoomCode(roomCode)}
                 </div>
                 <button
                   type="button"
@@ -340,7 +342,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
                 </button>
               </div>
               {hostNote && (
-                <div style={{ fontSize: '0.84rem', color: 'var(--ochre-dark)', fontWeight: 700 }}>
+                <div style={{ fontSize: '0.84rem', color: 'var(--ochre-dark)', fontWeight: 700, lineHeight: 1.4 }}>
                   {hostNote}
                 </div>
               )}
@@ -359,18 +361,18 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
               >
                 <img
                   src={qrUrl}
-                  alt={`QR code for room ${roomCode}`}
+                  alt={`QR code for room ${formatRoomCode(roomCode)}`}
                   width={158}
                   height={158}
                   style={{ display: 'block', borderRadius: 8 }}
                 />
                 <div className="stamp-label" style={{ marginTop: 6, color: 'var(--ink-soft)', fontSize: '0.68rem' }}>
-                  SCAN ON TABLET
+                  SCAN TO PAIR
                 </div>
               </div>
             )}
 
-            {/* Option B: Tablet already set up -> Type Tablet's Code on TV! */}
+            {/* Option B: Controller already open -> Enter Controller's Code on Big Screen */}
             <div
               className="paper-card"
               style={{
@@ -385,25 +387,25 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
                 className="stamp-label"
                 style={{ color: 'var(--terracotta)', display: 'flex', alignItems: 'center', gap: 6 }}
               >
-                <Smartphone size={15} /> OPTION 2 • HAVE A TABLET CODE?
+                <Smartphone size={15} /> OPTION 2 • HAVE A DEVICE CODE?
               </div>
               <p style={{ fontSize: '0.88rem', color: 'var(--ink-soft)', fontWeight: 600, lineHeight: 1.4 }}>
-                Already opened <strong>“Show My Tablet Code”</strong> on your tablet? Type its 4
-                letters right here:
+                Already opened <strong>“Show My Device Code”</strong> on your controller? Type its 6
+                characters right here:
               </p>
               <form onSubmit={handleJoinTabletCode} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input
                   className="input-field"
                   type="text"
-                  maxLength={4}
-                  placeholder="MAPS"
-                  value={tabletCodeInput}
+                  maxLength={7}
+                  placeholder="K7P-4M9"
+                  value={formatRoomCode(tabletCodeInput)}
                   onChange={(e) => setTabletCodeInput(normalizeRoomCode(e.target.value))}
                   style={{
                     textAlign: 'center',
                     fontFamily: 'var(--font-stamp)',
-                    fontSize: '1.65rem',
-                    letterSpacing: '0.26em',
+                    fontSize: '1.5rem',
+                    letterSpacing: '0.18em',
                     textTransform: 'uppercase',
                     padding: '10px 12px',
                   }}
@@ -411,13 +413,13 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
                 <button
                   type="submit"
                   className="btn btn-terracotta"
-                  disabled={tabletCodeInput.length !== 4 || joiningTablet}
+                  disabled={tabletCodeInput.length !== ROOM_CODE_LENGTH || joiningTablet}
                 >
-                  {joiningTablet ? 'Connecting to Tablet...' : 'Connect to Tablet'}
+                  {joiningTablet ? 'Connecting...' : 'Connect to Device'}
                 </button>
               </form>
               {joinTabletError && (
-                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--terracotta-dark)' }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--terracotta-dark)', lineHeight: 1.4 }}>
                   {joinTabletError}
                 </div>
               )}
@@ -430,10 +432,10 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
       {controllerConnected && liveState?.screen === 'home' && (
         <div className="tv-floating-card tv-stage-panel" style={{ textAlign: 'center' }}>
           <div className="stamp-label" style={{ color: 'var(--mariner)' }}>
-            FAMILY PASSPORT SYNCED • {liveState.discoveredDestIds.length} / {DESTINATIONS.length} STOPS STAMPED
+            PASSPORT SYNCED • {liveState.discoveredDestIds.length} / {DESTINATIONS.length} STOPS STAMPED
           </div>
           <h2 style={{ fontSize: '1.85rem', marginTop: 4 }}>
-            Pick or Launch a Detective Case on the Tablet!
+            Pick or Launch a Detective Case on Your Controller!
           </h2>
         </div>
       )}
@@ -549,7 +551,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
               ) : (
                 <div>
                   <h2 style={{ fontSize: '1.44rem', lineHeight: 1.25 }}>
-                    {currentPlayer?.name}, pick any of the 5 real spots in {currentDest.name} on the tablet!
+                    {currentPlayer?.name}, pick any of the 5 real spots in {currentDest.name} on your controller!
                   </h2>
                   {currentCityClues.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
@@ -730,7 +732,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
             </div>
             <h2 style={{ fontSize: '1.7rem', marginTop: 4, display: 'flex', alignItems: 'center', gap: 10 }}>
               <MiniFlag dest={currentDest} width={34} />
-              <span>Right City — Wrong Century! Re-Tune the Chrono-Dial on the Tablet!</span>
+              <span>Right City — Wrong Century! Re-Tune the Chrono-Dial on Your Controller!</span>
             </h2>
           </div>
         )}
@@ -798,7 +800,7 @@ export function TvDisplayScreen({ onExit }: TvDisplayScreenProps) {
               <ShieldCheck size={18} /> FINAL SHOWDOWN IN {currentDest.name.toUpperCase()}!
             </div>
             <h2 style={{ fontSize: '1.9rem', marginTop: 4 }}>
-              Issue the Case Warrant on the Tablet!
+              Issue the Case Warrant on Your Controller!
             </h2>
           </div>
         )}

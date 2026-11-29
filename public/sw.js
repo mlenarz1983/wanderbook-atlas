@@ -1,5 +1,6 @@
-/* Wanderbook Atlas — Zero-Maintenance Auto-Updating Service Worker */
-const CACHE_NAME = 'wanderbook-atlas-shell-v1';
+/* Wanderbook Atlas — Zero-Maintenance Auto-Updating Service Worker (Shared-Origin Safe) */
+const CACHE_PREFIX = 'wanderbook-atlas-';
+const CACHE_NAME = `${CACHE_PREFIX}shell-v2`;
 
 // Install immediately without waiting for old tabs to close
 self.addEventListener('install', (event) => {
@@ -13,13 +14,17 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Clean up any older cache buckets and take control immediately
+// Clean up ONLY older caches belonging to Wanderbook Atlas (never touch sibling apps on the same origin!)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+            .map((k) => caches.delete(k))
+        )
       )
       .then(() => self.clients.claim())
   );
@@ -30,7 +35,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Only handle same-origin requests; never touch PeerJS signaling, Google Maps, or external APIs
+  // Only handle same-origin requests within this app's scope; never touch PeerJS, Google Fonts, or external APIs
   if (url.origin !== self.location.origin) return;
 
   // 1. HTML navigations & manifest: NETWORK-FIRST so deployments update automatically!

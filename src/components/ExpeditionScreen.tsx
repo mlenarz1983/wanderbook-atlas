@@ -12,6 +12,7 @@ import {
   Compass,
   ExternalLink,
   FileText,
+  HelpCircle,
   Hourglass,
   Landmark,
   Map as MapIcon,
@@ -51,6 +52,7 @@ import type {
   WitnessClue,
 } from '../types/game';
 import { formatTravelClock } from '../utils/storage';
+import { formatRoomCode } from '../utils/tvSync';
 import { AnimalAvatar } from './art/AnimalAvatar';
 import { ClueGlyph } from './art/ClueGlyph';
 import { MiniFlag } from './art/MiniFlag';
@@ -107,6 +109,7 @@ interface ExpeditionScreenProps {
   onOpenFieldGuide: (compareIds?: string[]) => void;
   onOpenNotebook: () => void;
   onOpenPassport: () => void;
+  onOpenHelp: () => void;
   onStartNewCase: () => void;
   onExitHome: () => void;
 }
@@ -166,6 +169,7 @@ export function ExpeditionScreen({
   onOpenFieldGuide,
   onOpenNotebook,
   onOpenPassport,
+  onOpenHelp,
   onStartNewCase,
   onExitHome,
 }: ExpeditionScreenProps) {
@@ -410,7 +414,7 @@ export function ExpeditionScreen({
                 style={{ alignSelf: 'flex-end' }}
                 onClick={onDismissWitnessClue}
               >
-                {isMultiPlayer ? `Pass Tablet to ${nextPlayer.name} →` : 'Got It! →'}
+                {isMultiPlayer ? `Pass Turn to ${nextPlayer.name} →` : 'Got It! →'}
               </button>
             </div>
           )}
@@ -1207,6 +1211,16 @@ export function ExpeditionScreen({
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
         <button
           type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={onOpenHelp}
+          title="How to Play"
+          aria-label="How to Play"
+          style={{ padding: '7px 10px' }}
+        >
+          <HelpCircle size={15} />
+        </button>
+        <button
+          type="button"
           className="btn btn-sage btn-sm"
           onClick={() => onOpenFieldGuide(mission.departureOptions)}
           title="Always Free Illustrated Atlas Almanac"
@@ -1219,7 +1233,7 @@ export function ExpeditionScreen({
         {tvConnectedCode ? (
           <>
             <span className="level-pill navigator" style={{ background: 'var(--mariner)', color: '#FDF9F0' }}>
-              <Tv size={13} /> TV • {tvConnectedCode}
+              <Tv size={13} /> Screen • {formatRoomCode(tvConnectedCode)}
             </span>
             <button
               type="button"

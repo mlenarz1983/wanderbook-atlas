@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Download, Tv, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, Shield, Tv, Upload, X } from 'lucide-react';
 import type { SavedAtlasState } from '../types/game';
 import { validateImportedState } from '../utils/storage';
 
@@ -17,6 +17,14 @@ export function SettingsModal({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [importMsg, setImportMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: 'application/json',
@@ -24,7 +32,7 @@ export function SettingsModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `wanderbook-atlas-family-save.json`;
+    a.download = `wanderbook-atlas-save.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -38,7 +46,7 @@ export function SettingsModal({
       const validated = validateImportedState(text);
       if (validated) {
         onImportState(validated);
-        setImportMsg('Family Passport & Expeditions restored!');
+        setImportMsg('Passport & saved cases restored!');
       } else {
         setImportMsg('That file did not look like a Wanderbook Atlas save.');
       }
@@ -53,29 +61,30 @@ export function SettingsModal({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Atlas Save and TV Setup"
+        aria-label="Save File and Big Screen Tips"
       >
         <div className="section-header" style={{ marginBottom: 16 }}>
-          <h2 style={{ fontSize: '1.45rem' }}>Family Save & TV Setup</h2>
+          <h2 style={{ fontSize: '1.45rem' }}>Save Data & Big Screen Tips</h2>
           <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close">
             <X size={20} />
           </button>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Family Save Info & Backup */}
+          {/* Local Save Info & Backup */}
           <div className="paper-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>
-              Family Save File (Stored on This Tablet)
+              Local Save File (Stored on This Device)
             </div>
             <p style={{ fontSize: '0.88rem', color: 'var(--ink-soft)', lineHeight: 1.45 }}>
-              Your explorers, active missions, and all {state.discoveredDestIds.length} collected
-              postcards save automatically on this device—and automatically sync to your TV whenever
-              you link up. You can also export a backup file to move your Passport to another device.
+              Your explorers, active cases, and all {state.discoveredDestIds.length} collected
+              postcards save automatically in this browser’s local storage—and sync live to a
+              paired Big Screen whenever connected. Export a backup anytime to move your Passport to
+              another phone, tablet, or laptop.
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleExport}>
-                <Download size={16} /> Export Family Save
+                <Download size={16} /> Export Save File
               </button>
               <button
                 type="button"
@@ -99,21 +108,33 @@ export function SettingsModal({
             )}
           </div>
 
-          {/* Google TV + Android Tablet Quick Guide */}
+          {/* Device-Agnostic Big Screen & Multi-Device Guide */}
           <div className="paper-card" style={{ padding: 16, background: 'var(--mariner-soft)' }}>
             <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
-              <Tv size={18} color="var(--mariner)" /> Google TV Streamer + Android Tablet Tips
+              <Tv size={18} color="var(--mariner)" /> Playing on a TV or Second Screen
             </div>
             <p style={{ fontSize: '0.86rem', color: 'var(--ink-soft)', lineHeight: 1.5 }}>
-              <strong>Two easy ways to play on TV:</strong>
+              <strong>Two easy ways to share the map on a big screen:</strong>
               <br />
-              1. <strong>TV + Tablet Living Room Mode:</strong> Open this URL in a Google TV browser
-              app (like <em>BrowseHere</em> or <em>TV Bro</em>) and open <em>TV Big Screen</em>.
-              Pair in either direction—enter the TV’s 4-letter code on your tablet, or display a
-              Tablet Code and type it right into your TV!
+              1. <strong>Two-Screen Live Sync:</strong> Open this URL on any smart TV browser,
+              laptop, or external monitor and select <em>Open Big Screen Mode</em>. Then link your
+              phone, tablet, or second laptop using the 6-character pairing code or QR code (works
+              in either direction!).
               <br />
-              2. <strong>Instant Cast:</strong> Swipe down on your Android tablet, tap{' '}
-              <em>Cast Screen</em> to your Google TV Streamer, and play in Single-Screen mode!
+              2. <strong>Screen Mirroring / Cable:</strong> Use AirPlay (iPhone/iPad/Mac), Screen
+              Cast (Android/Chrome), or HDMI to mirror Single-Screen mode directly to any TV—great
+              on corporate or guest Wi-Fi where peer-to-peer relays may be blocked.
+            </p>
+          </div>
+
+          {/* Privacy Note */}
+          <div className="paper-card" style={{ padding: '12px 14px', background: 'var(--parchment)' }}>
+            <div style={{ fontWeight: 800, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 7, color: 'var(--sage-dark)' }}>
+              <Shield size={16} /> 100% Client-Side & Private
+            </div>
+            <p style={{ fontSize: '0.82rem', color: 'var(--ink-soft)', lineHeight: 1.45, marginTop: 4 }}>
+              No accounts, no cookies, and no analytics. All progress stays strictly on your own
+              device.
             </p>
           </div>
         </div>

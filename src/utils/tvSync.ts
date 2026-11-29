@@ -1,36 +1,73 @@
 import Peer, { type DataConnection } from 'peerjs';
-import type { LiveSessionState } from '../types/game';
+import type { LiveSessionState, TurnPhase } from '../types/game';
 
-const ROOM_PREFIX = 'wanderbook-atlas-v1-';
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ROOM_PREFIX = 'wanderbook-atlas-v2-';
+// Unambiguous 32-character alphabet (no 0/O/1/I): 32^6 = >1.07 billion room codes
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_LENGTH = 6;
+
+const VALID_SCREENS = new Set(['home', 'expedition', 'passport']);
+const VALID_PHASES = new Set<TurnPhase>([
+  'town-hub',
+  'spot-challenge',
+  'departure-board',
+  'flying',
+  'cold-trail',
+  'time-slip',
+  'postcard',
+  'finale-warrant',
+  'case-complete',
+]);
+
+const RELAY_FALLBACK_MSG =
+  'Could not reach the free pairing relay (0.peerjs.com). Corporate/school Wi-Fi or strict firewalls sometimes block peer-to-peer pairing—single-screen play, AirPlay, Cast, or HDMI always works!';
 
 export function generateRoomCode(): string {
-  const friendlyWords = [
-    'KITE',
-    'MAPS',
-    'SAIL',
-    'STAR',
-    'FERN',
-    'WAVE',
-    'REEF',
-    'PEAK',
-    'WIND',
-    'GOLD',
-    'PALM',
-    'LYNX',
-  ];
-  if (Math.random() < 0.55) {
-    return friendlyWords[Math.floor(Math.random() * friendlyWords.length)];
+  const bytes = new Uint8Array(ROOM_CODE_LENGTH);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
   }
   let code = '';
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+    code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
   return code;
 }
 
 export function normalizeRoomCode(input: string): string {
-  return input.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  return input
+    .toUpperCase()
+    .replace(/[^A-Z2-9]/g, '')
+    .slice(0, ROOM_CODE_LENGTH);
+}
+
+export function formatRoomCode(code: string): string {
+  const clean = normalizeRoomCode(code);
+  if (clean.length <= 3) return clean;
+  return `${clean.slice(0, 3)}-${clean.slice(3)}`;
+}
+
+/**
+ * Defensive runtime validator for untrusted peer messages so malformed payloads
+ * can never crash or poison the Big Screen display.
+ */
+function isValidLiveSessionState(raw: unknown): raw is LiveSessionState {
+  if (!raw || typeof raw !== 'object') return false;
+  const s = raw as Record<string, unknown>;
+  if (typeof s.screen !== 'string' || !VALID_SCREENS.has(s.screen)) return false;
+  if (typeof s.turnPhase !== 'string' || !VALID_PHASES.has(s.turnPhase as TurnPhase)) {
+    return false;
+  }
+  if (!Array.isArray(s.players)) return false;
+  if (!Array.isArray(s.discoveredDestIds)) return false;
+  if (!Array.isArray(s.flippedHistoryIds)) return false;
+  if (!Array.isArray(s.triedChoiceIndices)) return false;
+  if (s.activeMission !== null && typeof s.activeMission !== 'object') return false;
+  return true;
 }
 
 export interface TvReceiverHandle {
@@ -39,8 +76,8 @@ export interface TvReceiverHandle {
 }
 
 /**
- * DIRECTION 1 (TV hosts code -> Tablet enters TV's code):
- * TV opens room `wanderbook-atlas-v1-XXXX` and waits for the Android tablet.
+ * DIRECTION 1 (Big Screen hosts code -> Controller device enters code):
+ * Rejects second connections while an active controller is already paired.
  */
 export function startTvHost(
   roomCode: string,
@@ -63,14 +100,15 @@ export function startTvHost(
       bc = new BroadcastChannel(`${ROOM_PREFIX}${cleanCode}`);
       bc.onmessage = (ev) => {
         if (destroyed) return;
-        const msg = ev.data as { type: string; state?: LiveSessionState };
-        if (msg?.type === 'hello') {
+        const msg = ev.data as { type?: string; state?: unknown } | null;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'hello') {
           callbacks.onControllerConnected();
           bc?.postMessage({ type: 'ack' });
-        } else if (msg?.type === 'state' && msg.state) {
+        } else if (msg.type === 'state' && isValidLiveSessionState(msg.state)) {
           callbacks.onControllerConnected();
           callbacks.onStateReceived(msg.state);
-        } else if (msg?.type === 'bye') {
+        } else if (msg.type === 'bye') {
           callbacks.onControllerDisconnected();
         }
       };
@@ -86,32 +124,47 @@ export function startTvHost(
     });
     peer.on('connection', (conn) => {
       if (destroyed) return;
-      if (activeConn && activeConn.open) activeConn.close();
+      // Prevent silent session hijacking: reject newcomers while a controller is already connected!
+      if (activeConn && activeConn.open) {
+        conn.on('open', () => {
+          try {
+            conn.send({ type: 'room-busy' });
+          } catch {
+            // ignore
+          }
+          conn.close();
+        });
+        return;
+      }
+
       activeConn = conn;
       conn.on('open', () => {
         if (!destroyed) callbacks.onControllerConnected();
       });
       conn.on('data', (raw) => {
-        if (destroyed) return;
-        const msg = raw as { type?: string; state?: LiveSessionState };
-        if (msg?.type === 'state' && msg.state) {
+        if (destroyed || conn !== activeConn) return;
+        const msg = raw as { type?: string; state?: unknown } | null;
+        if (msg?.type === 'state' && isValidLiveSessionState(msg.state)) {
           callbacks.onStateReceived(msg.state);
         }
       });
       conn.on('close', () => {
-        if (!destroyed) callbacks.onControllerDisconnected();
+        if (conn === activeConn) {
+          activeConn = null;
+          if (!destroyed) callbacks.onControllerDisconnected();
+        }
       });
     });
     peer.on('error', (err) => {
       if (destroyed) return;
       if (err.type === 'unavailable-id') {
-        callbacks.onError('That room code is already open. Tap "New Code" to refresh.');
+        callbacks.onError('That room code is already in use. Tap "New Code" to generate a fresh one.');
       } else {
-        callbacks.onError('Waiting on network relay — or enter a Tablet Code below!');
+        callbacks.onError(RELAY_FALLBACK_MSG);
       }
     });
   } catch {
-    callbacks.onError('Could not start TV pairing link.');
+    callbacks.onError(RELAY_FALLBACK_MSG);
   }
 
   return {
@@ -130,9 +183,7 @@ export function startTvHost(
 }
 
 /**
- * DIRECTION 2 (Tablet hosts code -> TV enters Tablet's code!):
- * TV joins `wanderbook-atlas-v1-XXXX` hosted by the Android tablet, requests state,
- * and receives live updates in real time!
+ * DIRECTION 2 (Controller device hosts code -> Big Screen enters Controller's code):
  */
 export function connectTvToTablet(
   roomCode: string,
@@ -149,26 +200,44 @@ export function connectTvToTablet(
   let bc: BroadcastChannel | null = null;
   let connected = false;
   let destroyed = false;
+  let timeoutId: number | null = null;
+
+  const clearTimer = () => {
+    if (timeoutId !== null) {
+      window.clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  };
 
   const markConnected = () => {
+    clearTimer();
     if (!connected && !destroyed) {
       connected = true;
       callbacks.onConnected();
     }
   };
 
+  if (typeof window !== 'undefined') {
+    timeoutId = window.setTimeout(() => {
+      if (!connected && !destroyed) {
+        callbacks.onError(RELAY_FALLBACK_MSG);
+      }
+    }, 10000);
+  }
+
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       bc = new BroadcastChannel(`${ROOM_PREFIX}${cleanCode}`);
       bc.onmessage = (ev) => {
         if (destroyed) return;
-        const msg = ev.data as { type?: string; state?: LiveSessionState };
-        if (msg?.type === 'state' && msg.state) {
+        const msg = ev.data as { type?: string; state?: unknown } | null;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'state' && isValidLiveSessionState(msg.state)) {
           markConnected();
           callbacks.onStateReceived(msg.state);
-        } else if (msg?.type === 'tablet-ack') {
+        } else if (msg.type === 'tablet-ack') {
           markConnected();
-        } else if (msg?.type === 'bye') {
+        } else if (msg.type === 'bye') {
           connected = false;
           callbacks.onDisconnected();
         }
@@ -185,42 +254,60 @@ export function connectTvToTablet(
       if (destroyed || !peer) return;
       conn = peer.connect(`${ROOM_PREFIX}${cleanCode}`, { reliable: true });
       conn.on('open', () => {
-        markConnected();
         conn?.send({ type: 'tv-hello' });
       });
       conn.on('data', (raw) => {
         if (destroyed) return;
-        const msg = raw as { type?: string; state?: LiveSessionState };
-        if (msg?.type === 'state' && msg.state) {
+        const msg = raw as { type?: string; state?: unknown } | null;
+        if (msg?.type === 'room-busy') {
+          clearTimer();
+          connected = false;
+          callbacks.onError(
+            'That room is already paired with another screen. Ask the host to unlink or generate a new code.'
+          );
+          conn?.close();
+          return;
+        }
+        if (msg?.type === 'state' && isValidLiveSessionState(msg.state)) {
           markConnected();
           callbacks.onStateReceived(msg.state);
         }
       });
       conn.on('close', () => {
-        if (!destroyed) {
+        if (!destroyed && connected) {
           connected = false;
           callbacks.onDisconnected();
         }
       });
       conn.on('error', () => {
         if (!destroyed && !connected) {
-          callbacks.onError('Could not reach that Tablet code. Make sure the tablet is showing that 4-letter code!');
+          clearTimer();
+          callbacks.onError(RELAY_FALLBACK_MSG);
         }
       });
     });
-    peer.on('error', () => {
+    peer.on('error', (err) => {
       if (!destroyed && !connected) {
-        callbacks.onError('Could not find that Tablet code yet. Double-check the 4 letters on your tablet.');
+        clearTimer();
+        if (err.type === 'peer-unavailable') {
+          callbacks.onError(
+            'Could not find that pairing code. Double-check the 6 characters shown on the controller device.'
+          );
+        } else {
+          callbacks.onError(RELAY_FALLBACK_MSG);
+        }
       }
     });
   } catch {
-    callbacks.onError('Could not connect TV to tablet.');
+    clearTimer();
+    callbacks.onError(RELAY_FALLBACK_MSG);
   }
 
   return {
     roomCode: cleanCode,
     destroy: () => {
       destroyed = true;
+      clearTimer();
       try {
         bc?.postMessage({ type: 'tv-bye' });
         conn?.close();
@@ -240,7 +327,7 @@ export interface TabletControllerHandle {
 }
 
 /**
- * Tablet joins a TV-hosted room code (Direction 1).
+ * Controller device joins a Big-Screen-hosted room code (Direction 1).
  */
 export function connectTabletToTv(
   roomCode: string,
@@ -256,20 +343,37 @@ export function connectTabletToTv(
   let bc: BroadcastChannel | null = null;
   let isConnected = false;
   let destroyed = false;
+  let timeoutId: number | null = null;
+
+  const clearTimer = () => {
+    if (timeoutId !== null) {
+      window.clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+  };
 
   const markConnected = () => {
+    clearTimer();
     if (!isConnected && !destroyed) {
       isConnected = true;
       callbacks.onConnected();
     }
   };
 
+  if (typeof window !== 'undefined') {
+    timeoutId = window.setTimeout(() => {
+      if (!isConnected && !destroyed) {
+        callbacks.onError(RELAY_FALLBACK_MSG);
+      }
+    }, 10000);
+  }
+
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       bc = new BroadcastChannel(`${ROOM_PREFIX}${cleanCode}`);
       bc.onmessage = (ev) => {
         if (destroyed) return;
-        const msg = ev.data as { type?: string };
+        const msg = ev.data as { type?: string } | null;
         if (msg?.type === 'ack') markConnected();
       };
       bc.postMessage({ type: 'hello' });
@@ -284,25 +388,46 @@ export function connectTabletToTv(
       if (destroyed || !peer) return;
       conn = peer.connect(`${ROOM_PREFIX}${cleanCode}`, { reliable: true });
       conn.on('open', () => markConnected());
+      conn.on('data', (raw) => {
+        if (destroyed) return;
+        const msg = raw as { type?: string } | null;
+        if (msg?.type === 'room-busy') {
+          clearTimer();
+          isConnected = false;
+          callbacks.onError(
+            'That Big Screen is already linked to another controller. Ask the host to tap "New Code" first.'
+          );
+          conn?.close();
+        }
+      });
       conn.on('close', () => {
-        if (!destroyed) {
+        if (!destroyed && isConnected) {
           isConnected = false;
           callbacks.onDisconnected();
         }
       });
       conn.on('error', () => {
         if (!destroyed && !isConnected) {
-          callbacks.onError('Could not reach that TV code. Double-check the 4 letters on your TV.');
+          clearTimer();
+          callbacks.onError(RELAY_FALLBACK_MSG);
         }
       });
     });
-    peer.on('error', () => {
+    peer.on('error', (err) => {
       if (!destroyed && !isConnected) {
-        callbacks.onError('Could not connect to TV yet. Make sure the TV screen is open with that code.');
+        clearTimer();
+        if (err.type === 'peer-unavailable') {
+          callbacks.onError(
+            'Could not find that Big Screen code. Double-check the 6 characters on the screen.'
+          );
+        } else {
+          callbacks.onError(RELAY_FALLBACK_MSG);
+        }
       }
     });
   } catch {
-    callbacks.onError('TV pairing could not be initialized.');
+    clearTimer();
+    callbacks.onError(RELAY_FALLBACK_MSG);
   }
 
   return {
@@ -322,6 +447,7 @@ export function connectTabletToTv(
     },
     disconnect: () => {
       destroyed = true;
+      clearTimer();
       try {
         bc?.postMessage({ type: 'bye' });
         conn?.close();
@@ -335,7 +461,8 @@ export function connectTabletToTv(
 }
 
 /**
- * NEW: Tablet hosts its OWN 4-letter code so the TV can type it in (Direction 2)!
+ * Controller device hosts its OWN 6-character code so a Big Screen can enter it (Direction 2).
+ * Rejects second connections while a Big Screen is already linked.
  */
 export function startTabletHost(
   roomCode: string,
@@ -358,7 +485,7 @@ export function startTabletHost(
       bc = new BroadcastChannel(`${ROOM_PREFIX}${cleanCode}`);
       bc.onmessage = (ev) => {
         if (destroyed) return;
-        const msg = ev.data as { type?: string };
+        const msg = ev.data as { type?: string } | null;
         if (msg?.type === 'tv-hello') {
           callbacks.onTvConnected();
           bc?.postMessage({ type: 'tablet-ack' });
@@ -379,7 +506,19 @@ export function startTabletHost(
     });
     peer.on('connection', (conn) => {
       if (destroyed) return;
-      if (activeConn && activeConn.open) activeConn.close();
+      // Prevent silent session hijacking: reject a second display if one is already connected!
+      if (activeConn && activeConn.open) {
+        conn.on('open', () => {
+          try {
+            conn.send({ type: 'room-busy' });
+          } catch {
+            // ignore
+          }
+          conn.close();
+        });
+        return;
+      }
+
       activeConn = conn;
       conn.on('open', () => {
         if (destroyed) return;
@@ -389,26 +528,29 @@ export function startTabletHost(
         }
       });
       conn.on('data', (raw) => {
-        if (destroyed) return;
-        const msg = raw as { type?: string };
+        if (destroyed || conn !== activeConn) return;
+        const msg = raw as { type?: string } | null;
         if (msg?.type === 'tv-hello' && lastState && conn.open) {
           conn.send({ type: 'state', state: lastState });
         }
       });
       conn.on('close', () => {
-        if (!destroyed) callbacks.onTvDisconnected();
+        if (conn === activeConn) {
+          activeConn = null;
+          if (!destroyed) callbacks.onTvDisconnected();
+        }
       });
     });
     peer.on('error', (err) => {
       if (destroyed) return;
       if (err.type === 'unavailable-id') {
-        callbacks.onError('Code in use—tap New Code to generate a fresh one.');
+        callbacks.onError('Code already in use—tap "New Code" to generate a fresh one.');
       } else {
-        callbacks.onError('Waiting on network relay for TV connection...');
+        callbacks.onError(RELAY_FALLBACK_MSG);
       }
     });
   } catch {
-    callbacks.onError('Could not start tablet pairing host.');
+    callbacks.onError(RELAY_FALLBACK_MSG);
   }
 
   return {

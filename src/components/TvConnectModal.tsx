@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RefreshCw, Smartphone, Tv, X } from 'lucide-react';
-import { normalizeRoomCode } from '../utils/tvSync';
+import {
+  ROOM_CODE_LENGTH,
+  formatRoomCode,
+  normalizeRoomCode,
+} from '../utils/tvSync';
 
 interface TvConnectModalProps {
   initialCode?: string;
@@ -30,9 +34,17 @@ export function TvConnectModal({
   );
   const [code, setCode] = useState(normalizeRoomCode(initialCode));
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length === 4) {
+    if (code.length === ROOM_CODE_LENGTH) {
       onConnectToTvCode(code);
     }
   };
@@ -50,15 +62,15 @@ export function TvConnectModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div
         className="paper-panel modal-card"
-        style={{ width: 'min(520px, 100%)' }}
+        style={{ width: 'min(540px, 100%)' }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Connect Tablet to TV"
+        aria-label="Pair Controller Device with Big Screen"
       >
         <div className="section-header" style={{ marginBottom: 14 }}>
           <h2 style={{ fontSize: '1.38rem', display: 'flex', alignItems: 'center', gap: 9 }}>
-            <Tv size={22} color="var(--mariner)" /> Two-Way TV & Tablet Link
+            <Tv size={22} color="var(--mariner)" /> Two-Way Big Screen Link
           </h2>
           <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close">
             <X size={20} />
@@ -72,14 +84,14 @@ export function TvConnectModal({
             className={`pairing-mode-tab ${mode === 'enter-tv' ? 'active' : ''}`}
             onClick={() => handleSwitchMode('enter-tv')}
           >
-            <Tv size={15} /> Enter TV’s Code
+            <Tv size={15} /> Enter Big Screen Code
           </button>
           <button
             type="button"
             className={`pairing-mode-tab ${mode === 'show-tablet' ? 'active' : ''}`}
             onClick={() => handleSwitchMode('show-tablet')}
           >
-            <Smartphone size={15} /> Show My Tablet Code
+            <Smartphone size={15} /> Show My Device Code
           </button>
         </div>
 
@@ -94,8 +106,8 @@ export function TvConnectModal({
                 fontWeight: 600,
               }}
             >
-              Already opened <strong>TV Big Screen</strong> on your TV? Type the 4-letter code
-              shown on your TV screen below:
+              Opened <strong>Big Screen Mode</strong> on a TV, monitor, or second laptop? Enter its
+              6-character room code below:
             </p>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -104,16 +116,16 @@ export function TvConnectModal({
                 type="text"
                 inputMode="text"
                 autoCapitalize="characters"
-                maxLength={4}
-                placeholder="KITE"
-                value={code}
+                maxLength={7}
+                placeholder="K7P-4M9"
+                value={formatRoomCode(code)}
                 onChange={(e) => setCode(normalizeRoomCode(e.target.value))}
                 autoFocus
                 style={{
                   textAlign: 'center',
                   fontFamily: 'var(--font-stamp)',
-                  fontSize: '2rem',
-                  letterSpacing: '0.28em',
+                  fontSize: '1.9rem',
+                  letterSpacing: '0.2em',
                   textTransform: 'uppercase',
                 }}
               />
@@ -126,7 +138,8 @@ export function TvConnectModal({
                     background: 'var(--terracotta-soft)',
                     color: 'var(--terracotta-dark)',
                     fontWeight: 700,
-                    fontSize: '0.9rem',
+                    fontSize: '0.88rem',
+                    lineHeight: 1.45,
                   }}
                 >
                   {errorMsg}
@@ -140,9 +153,9 @@ export function TvConnectModal({
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={code.length !== 4 || isConnecting}
+                  disabled={code.length !== ROOM_CODE_LENGTH || isConnecting}
                 >
-                  {isConnecting ? 'Linking to TV...' : 'Link Tablet to TV'}
+                  {isConnecting ? 'Linking...' : 'Link to Big Screen'}
                 </button>
               </div>
             </form>
@@ -158,9 +171,9 @@ export function TvConnectModal({
                 textAlign: 'left',
               }}
             >
-              Setting up on your tablet first? Keep this code open and type it into the{' '}
-              <strong>“Have a Tablet Code?”</strong> box on your TV’s Big Screen—your tablet will
-              connect automatically!
+              Setting up on this device first? Keep this code open and type it into the{' '}
+              <strong>“Have a Device Code?”</strong> box on your TV or Big Screen—your devices will
+              link automatically!
             </p>
 
             <div
@@ -176,14 +189,14 @@ export function TvConnectModal({
               }}
             >
               <div className="stamp-label" style={{ color: 'var(--mariner)' }}>
-                YOUR TABLET’S PAIRING CODE
+                YOUR DEVICE’S PAIRING CODE
               </div>
-              <div className="tv-code-digits" style={{ fontSize: '2.5rem', padding: '8px 22px 8px 28px' }}>
-                {tabletHostCode ?? '....'}
+              <div className="tv-code-digits" style={{ fontSize: '2.25rem', padding: '8px 20px 8px 24px', letterSpacing: '0.16em' }}>
+                {tabletHostCode ? formatRoomCode(tabletHostCode) : '......'}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
                 <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--sage-dark)' }}>
-                  Listening for TV to connect...
+                  Listening for Big Screen to connect...
                 </span>
                 <button
                   type="button"
@@ -204,6 +217,7 @@ export function TvConnectModal({
                   color: 'var(--terracotta-dark)',
                   fontWeight: 700,
                   fontSize: '0.88rem',
+                  lineHeight: 1.45,
                   textAlign: 'left',
                 }}
               >
